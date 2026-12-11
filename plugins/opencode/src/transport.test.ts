@@ -5,6 +5,7 @@ import http2 from "node:http2";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installHeadroomTransport, setHeadroomWireRoots, uninstallHeadroomTransport } from "./transport.js";
@@ -1525,6 +1526,25 @@ describe("Headroom OpenCode transport", () => {
           child.stdin?.end();
         });
       }
+    });
+
+    it("preserves util.promisify.custom for exec and execFile", async () => {
+      const { dir, script, run } = probeScript();
+      install();
+
+      const execResult = await promisify(cp.exec)(run, { cwd: dir });
+      expect(JSON.parse(String(execResult.stdout))).toMatchObject({
+        cwd: dir,
+        proxy: "http://127.0.0.1:8787/v1",
+      });
+      expect(execResult.stderr).toBe("");
+
+      const execFileResult = await promisify(cp.execFile)(process.execPath, [script], { cwd: dir });
+      expect(JSON.parse(String(execFileResult.stdout))).toMatchObject({
+        cwd: dir,
+        proxy: "http://127.0.0.1:8787/v1",
+      });
+      expect(execFileResult.stderr).toBe("");
     });
   });
 

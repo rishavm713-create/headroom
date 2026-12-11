@@ -206,6 +206,29 @@ function injectOptionsEnv(args: unknown[], optionIndex: number, state: Transport
 // Node takes (file, args?, options?, callback?) where args and options may each
 // be omitted, undefined or null, so `spawn(cmd, undefined, opts)` keeps its
 // options in the third slot.
+const PROMISIFY_CUSTOM = Symbol.for("nodejs.util.promisify.custom");
+
+// Wrapping exec/execFile replaces Node's function objects. Preserve their
+// custom promisify implementations so promisify(exec) still resolves to
+// { stdout, stderr } and receives the same injected child environment.
+function preservePromisifyCustom(
+  wrapped: (...args: unknown[]) => unknown,
+  original: (...args: unknown[]) => unknown,
+  optionIndex: (args: unknown[]) => number,
+): void {
+  const custom = (original as unknown as { [key: symbol]: unknown })[PROMISIFY_CUSTOM];
+  if (typeof custom !== "function") return;
+
+  Object.defineProperty(wrapped, PROMISIFY_CUSTOM, {
+    configurable: true,
+    value: function (this: unknown, ...args: unknown[]) {
+      const state = getState();
+      if (!state) return Reflect.apply(custom, this, args);
+      return Reflect.apply(custom, this, injectOptionsEnv(args, optionIndex(args), state));
+    },
+  });
+}
+
 function optionsIndexAfterArgs(args: unknown[]): number {
   const params = typeof args.at(-1) === "function" ? args.slice(0, -1) : args;
   return Array.isArray(params[1]) || (params.length > 2 && params[1] == null) ? 2 : 1;
@@ -223,17 +246,23 @@ function wrapSpawn(originalSpawn: ChildSpawn): ChildSpawn {
 }
 
 function wrapExec(originalExec: ChildExec): ChildExec {
-  return function headroomExec(this: unknown, ...args: unknown[]) {
+  const wrapped = function headroomExec(this: unknown, ...args: unknown[]) {
     const state = getState();
     if (!state) {
       return Reflect.apply(originalExec, this, args);
     }
     return Reflect.apply(originalExec, this, injectOptionsEnv(args, 1, state));
   } as ChildExec;
+  preservePromisifyCustom(
+    wrapped as unknown as (...args: unknown[]) => unknown,
+    originalExec as unknown as (...args: unknown[]) => unknown,
+    () => 1,
+  );
+  return wrapped;
 }
 
 function wrapExecFile(originalExecFile: ChildExecFile): ChildExecFile {
-  return function headroomExecFile(this: unknown, ...args: unknown[]) {
+  const wrapped = function headroomExecFile(this: unknown, ...args: unknown[]) {
     const state = getState();
     if (!state) {
       return Reflect.apply(originalExecFile, this, args);
@@ -241,6 +270,12 @@ function wrapExecFile(originalExecFile: ChildExecFile): ChildExecFile {
     const optionIndex = optionsIndexAfterArgs(args);
     return Reflect.apply(originalExecFile, this, injectOptionsEnv(args, optionIndex, state));
   } as ChildExecFile;
+  preservePromisifyCustom(
+    wrapped as unknown as (...args: unknown[]) => unknown,
+    originalExecFile as unknown as (...args: unknown[]) => unknown,
+    optionsIndexAfterArgs,
+  );
+  return wrapped;
 }
 
 function wrapFork(originalFork: ChildFork): ChildFork {

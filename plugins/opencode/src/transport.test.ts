@@ -1532,14 +1532,14 @@ describe("Headroom OpenCode transport", () => {
       const { dir, script, run } = probeScript();
       install();
 
-      const execResult = await promisify(cp.exec)(run, { cwd: dir });
+      const execResult = await promisify(cp.exec as (...args: any[]) => any)(run, { cwd: dir });
       expect(JSON.parse(String(execResult.stdout))).toMatchObject({
         cwd: dir,
         proxy: "http://127.0.0.1:8787/v1",
       });
       expect(execResult.stderr).toBe("");
 
-      const execFileResult = await promisify(cp.execFile)(process.execPath, [script], { cwd: dir });
+      const execFileResult = await promisify(cp.execFile as (...args: any[]) => any)(process.execPath, [script], { cwd: dir });
       expect(JSON.parse(String(execFileResult.stdout))).toMatchObject({
         cwd: dir,
         proxy: "http://127.0.0.1:8787/v1",
